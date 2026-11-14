@@ -58,7 +58,8 @@ app.post('/v1/stripe/onboarding-link', async (req, res) => {
     // B. Créer le lien d'inscription unique (AccountLink)
     const accountLink = await stripe.accountLinks.create({
       account: stripeAccountId,
-      refresh_url: `https://api.lintorpos.com/reconnect?merchantId=${merchantId}`, return_url: `https://api.lintorpos.com/success?merchantId=${merchantId}`,
+      refresh_url: `https://api.lintorpos.com/reconnect?merchantId=${merchantId}`,
+      return_url: `https://api.lintorpos.com/success?merchantId=${merchantId}`,
       type: 'account_onboarding',
     });
 
@@ -191,8 +192,8 @@ app.post('/v1/stripe/terminal/register-reader', async (req, res) => {
     if (!location) {
       const rawPostal = address?.postalCode || address?.postal_code || 'H7C 2T9';
       const cleanPostal = rawPostal.toUpperCase().replace(/[^A-Z0-9]/g, '');
-      const finalPostalCode = cleanPostal.length === 6 
-        ? `${cleanPostal.slice(0, 3)}${cleanPostal.slice(3)}` 
+      const finalPostalCode = cleanPostal.length === 6
+        ? `${cleanPostal.slice(0, 3)}${cleanPostal.slice(3)}`
         : cleanPostal;
 
       let countryCode = (address?.country || 'CA').toUpperCase().trim();
@@ -201,15 +202,33 @@ app.post('/v1/stripe/terminal/register-reader', async (req, res) => {
       }
 
       location = await stripe.terminal.locations.create({
-        display_name: `Magasin ${storeCode}`, address: { line1: address?.line1 \vert{}\vert{} '3925, rue Merckell', city: address?.city \vert{}\vert{} 'Laval', state: address?.state \vert{}\vert{} 'QC', country: countryCode, postal_code: finalPostalCode }, metadata: { lintor_store_code: storeCode } }); }  // 3. Enregistrer le lecteur sur cet emplacement Stripe const reader = await stripe.terminal.readers.create({ registration_code: registrationCode, label: label \vert{}\vert{} `Caisse ${storeCode}`,
+        display_name: `Magasin ${storeCode}`,
+        address: {
+          line1: address?.line1 || '3925, rue Merckell',
+          city: address?.city || 'Laval',
+          state: address?.state || 'QC',
+          country: countryCode,
+          postal_code: finalPostalCode
+        },
+        metadata: { lintor_store_code: storeCode }
+      });
+    }
+
+    // 3. Enregistrer le lecteur sur cet emplacement Stripe
+    const reader = await stripe.terminal.readers.create({
+      registration_code: registrationCode,
+      label: label || `Caisse ${storeCode}`,
       location: location.id,
       metadata: {
         lintor_store_code: storeCode
       }
     });
 
-    // 4. Récupération de la clé publiable
-    const pkKey = process.env.STRIPE_PUBLISHABLE_KEY || "pk_test_51Td75CFI03C86ruvWyTnCuJeWiO8kLCh4ZhqVe1lnxP2RpJJwrhydx246a4AFnoMUcIbulfa5uRbsxPK4BuPde7100OENecf4b";
+    // 4. Récupération de la clé publiable de production
+    const pkKey = process.env.STRIPE_PUBLISHABLE_KEY;
+    if (!pkKey) {
+      return res.status(500).json({ error: 'STRIPE_PUBLISHABLE_KEY manquante sur le serveur.' });
+    }
 
     // 5. Réponse JSON complète envoyée à Java
     return res.status(200).json({
@@ -251,7 +270,65 @@ app.post('/v1/stripe/webhook', express.raw({ type: 'application/json' }), (req, 
         details_submitted: account.details_submitted,
         charges_enabled: account.charges_enabled
       };
-      console.log(`[WEBHOOK] Compte marchand ${merchantId} (${account.id}) mis à jour. Charges actives : ${account.charges_enabled}`); } }  res.json({ received: true }); });  // ----------------------------------------------------------------------------- // 7. ROUTE : Traitement du paiement sur le terminal (POST) // ----------------------------------------------------------------------------- app.post('/v1/stripe/terminal/process-payment', async (req, res) => { try { const { readerId, amount, currency } = req.body;  if (!readerId \vert{}\vert{} !amount) { return res.status(400).json({ error: 'Le readerId et le montant (amount) sont requis.' }); }  const paymentIntent = await stripe.paymentIntents.create({ amount: parseInt(amount, 10), currency: currency \vert{}\vert{} 'cad', payment_method_types: ['card_present'], capture_method: 'automatic' });  const reader = await stripe.terminal.readers.processPaymentIntent(readerId, { payment_intent: paymentIntent.id });  return res.json({ success: true, readerId: reader.id, paymentIntentId: paymentIntent.id, status: reader.action ? reader.action.status : 'in_progress' });  } catch (error) { console.error('Erreur traitement paiement terminal:', error); return res.status(500).json({ error: error.raw ? error.raw.message : error.message }); } });  // ----------------------------------------------------------------------------- // 8. ROUTE : Simulation de présentation de carte (POST) // ----------------------------------------------------------------------------- app.post('/v1/stripe/terminal/simulate-payment', async (req, res) => { console.log("🚀 [TEST SERVEUR] Route simulate-payment appelée avec APPEL REST DIRECT !"); try { const { readerId, merchantId, stripeAccountId: clientAccountId } = req.body;  if (!readerId) { return res.status(400).json({ error: 'Le readerId est requis.' }); }  const stripeAccountId = (clientAccountId && clientAccountId.trim() !== '') ? clientAccountId.trim() : merchantsDB[merchantId]?.stripeAccountId;  // En-têtes pour l'appel REST direct à l'API Stripe const headers = { 'Authorization': `Bearer ${process.env.STRIPE_SECRET_KEY}`,
+      console.log(`[WEBHOOK] Compte marchand ${merchantId} (${account.id}) mis à jour. Charges actives : ${account.charges_enabled}`);
+    }
+  }
+
+  res.json({ received: true });
+});
+
+// -----------------------------------------------------------------------------
+// 7. ROUTE : Traitement du paiement sur le terminal (POST)
+// -----------------------------------------------------------------------------
+app.post('/v1/stripe/terminal/process-payment', async (req, res) => {
+  try {
+    const { readerId, amount, currency } = req.body;
+
+    if (!readerId || !amount) {
+      return res.status(400).json({ error: 'Le readerId et le montant (amount) sont requis.' });
+    }
+
+    const paymentIntent = await stripe.paymentIntents.create({
+      amount: parseInt(amount, 10),
+      currency: currency || 'cad',
+      payment_method_types: ['card_present'],
+      capture_method: 'automatic'
+    });
+
+    const reader = await stripe.terminal.readers.processPaymentIntent(readerId, {
+      payment_intent: paymentIntent.id
+    });
+
+    return res.json({
+      success: true,
+      readerId: reader.id,
+      paymentIntentId: paymentIntent.id,
+      status: reader.action ? reader.action.status : 'in_progress'
+    });
+
+  } catch (error) {
+    console.error('Erreur traitement paiement terminal:', error);
+    return res.status(500).json({ error: error.raw ? error.raw.message : error.message });
+  }
+});
+
+// -----------------------------------------------------------------------------
+// 8. ROUTE : Simulation de présentation de carte (POST - Mode Test uniquement)
+// -----------------------------------------------------------------------------
+app.post('/v1/stripe/terminal/simulate-payment', async (req, res) => {
+  try {
+    const { readerId, merchantId, stripeAccountId: clientAccountId } = req.body;
+
+    if (!readerId) {
+      return res.status(400).json({ error: 'Le readerId est requis.' });
+    }
+
+    const stripeAccountId = (clientAccountId && clientAccountId.trim() !== '')
+      ? clientAccountId.trim()
+      : merchantsDB[merchantId]?.stripeAccountId;
+
+    const headers = {
+      'Authorization': `Bearer ${process.env.STRIPE_SECRET_KEY}`,
       'Content-Type': 'application/x-www-form-urlencoded'
     };
 
@@ -259,5 +336,29 @@ app.post('/v1/stripe/webhook', express.raw({ type: 'application/json' }), (req, 
       headers['Stripe-Account'] = stripeAccountId;
     }
 
-    // Appel direct de l'API REST Stripe Test Helpers
-    const stripeResponse = await fetch(`
+    const stripeResponse = await fetch(`https://api.stripe.com/v1/test_helpers/terminal/readers/${readerId}/present_payment_method`, {
+      method: 'POST',
+      headers: headers
+    });
+
+    const data = await stripeResponse.json();
+
+    if (!stripeResponse.ok) {
+      return res.status(stripeResponse.status).json({ error: data.error ? data.error.message : 'Erreur simulation Stripe' });
+    }
+
+    return res.json({ success: true, reader: data });
+
+  } catch (error) {
+    console.error('Erreur simulation paiement:', error);
+    return res.status(500).json({ error: error.message });
+  }
+});
+
+// -----------------------------------------------------------------------------
+// DÉMARRAGE DU SERVEUR
+// -----------------------------------------------------------------------------
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => {
+  console.log(`Serveur LintorPos démarré sur le port ${PORT}`);
+});
