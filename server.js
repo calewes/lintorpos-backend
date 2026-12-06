@@ -399,6 +399,43 @@ app.post('/v1/stripe/terminal/process-payment', async (req, res) => {
 });
 
 // -----------------------------------------------------------------------------
+// 8.1. ROUTE : Simulation de présentation de carte (POST - Mode Test uniquement)
+// -----------------------------------------------------------------------------
+app.get('/v1/stripe/terminal/payment-status', async (req, res) => {
+  try {
+    const { readerId, paymentIntentId } = req.query;
+    const stripeAccountId = resoudreStripeAccountId(req);
+
+    if (!readerId || !paymentIntentId || !stripeAccountId) {
+      return res.status(400).json({ error: 'readerId, paymentIntentId et stripeAccountId sont requis.' });
+    }
+
+    const stripeOpts = { stripeAccount: stripeAccountId };
+    const reader = await stripe.terminal.readers.retrieve(readerId, stripeOpts);
+
+    let activePiId = null;
+    if (reader.action) {
+      if (reader.action.process_payment_intent) {
+        activePiId = reader.action.process_payment_intent.payment_intent;
+      } else if (reader.action.collect_payment_method) {
+        activePiId = reader.action.collect_payment_method.payment_intent;
+      }
+    }
+
+    const piIdToCheck = activePiId || paymentIntentId;
+    const paymentIntent = await stripe.paymentIntents.retrieve(piIdToCheck, stripeOpts);
+
+    return res.json({
+      paymentIntentId: paymentIntent.id,
+      status: paymentIntent.status,
+      hasError: paymentIntent.status === 'requires_payment_method' && paymentIntent.last_payment_error != null
+    });
+  } catch (error) {
+    console.error('Erreur vérification statut paiement:', error);
+    return res.status(500).json({ error: error.raw ? error.raw.message : error.message });
+  }
+});
+// -----------------------------------------------------------------------------
 // 8. ROUTE : Simulation de présentation de carte (POST - Mode Test uniquement)
 // -----------------------------------------------------------------------------
 app.post('/v1/stripe/terminal/simulate-payment', async (req, res) => {
