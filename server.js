@@ -367,7 +367,7 @@ app.post('/v1/stripe/webhook', express.raw({ type: 'application/json' }), (req, 
 // -----------------------------------------------------------------------------
 app.post('/v1/stripe/terminal/process-payment', async (req, res) => {
   try {
-    const { readerId, amount, currency, paymentMode } = req.body;
+    const { readerId, amount, currency } = req.body;
     const stripeAccountId = resoudreStripeAccountId(req);
 
     if (!readerId || !amount) {
@@ -378,28 +378,59 @@ app.post('/v1/stripe/terminal/process-payment', async (req, res) => {
     }
 
     const stripeOpts = { stripeAccount: stripeAccountId };
+    const normalizedCurrency = (currency || 'cad').toLowerCase();
 
-    // Support dynamique Interac / Carte de crédit pour le Canada
+    // Support dynamique Débit Interac + Carte de crédit pour le Canada
     const paymentMethodTypes =
-      (currency || 'cad').toLowerCase() === 'cad'
+      normalizedCurrency === 'cad'
         ? ['card_present', 'interac_present']
         : ['card_present'];
 
     const parsedAmount = parseInt(amount, 10);
 
-    // Prélèvement de 0,05 $ CAD (5 cents) pour LintorPos si le montant dépasse 0,50 $ CAD
+    // Prélèvement de 0,05 $ CAD (5 cents) pour LintorPos si le montant >= 0,50 $ CAD
     const applicationFee = parsedAmount >= 50 ? 5 : 0;
 
-    const paymentIntent = await stripe.paymentIntents.create(
-      {
-        amount: parsedAmount,
-        currency: currency || 'cad',
-        payment_method_types: paymentMethodTypes,
-        capture_method: 'automatic',
-        ...(applicationFee > 0 && { application_fee_amount: applicationFee })
+    const baseIntentParams = {
+      amount: parsedAmount,
+      currency: normalizedCurrency,
+      capture_method: 'automatic',
+      payment_method_options: {
+        card_present: {
+          request_extended_authorization: true
+        }
       },
-      stripeOpts
-    );
+      ...(applicationFee > 0 && { application_fee_amount: applicationFee })
+    };
+
+    let paymentIntent;
+    try {
+      paymentIntent = await stripe.paymentIntents.create(
+        {
+          ...baseIntentParams,
+          payment_method_types: paymentMethodTypes
+        },
+        stripeOpts
+      );
+    } catch (intentErr) {
+      // Repli automatique si la capacité interac_present n'est pas encore active sur ce compte connecté
+      if (
+        normalizedCurrency === 'cad' &&
+        intentErr.message &&
+        intentErr.message.includes('interac_present')
+      ) {
+        console.warn(`[TERMINAL] interac_present non actif sur ${stripeAccountId}, repli sur card_present.`);
+        paymentIntent = await stripe.paymentIntents.create(
+          {
+            ...baseIntentParams,
+            payment_method_types: ['card_present']
+          },
+          stripeOpts
+        );
+      } else {
+        throw intentErr;
+      }
+    }
 
     const reader = await stripe.terminal.readers.processPaymentIntent(
       readerId,
@@ -412,6 +443,7 @@ app.post('/v1/stripe/terminal/process-payment', async (req, res) => {
       stripeAccountId: stripeAccountId,
       readerId: reader.id,
       paymentIntentId: paymentIntent.id,
+      paymentMethodTypes: paymentIntent.payment_method_types,
       applicationFeeCents: applicationFee,
       status: reader.action ? reader.action.status : 'in_progress'
     });
