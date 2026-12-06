@@ -370,16 +370,22 @@ app.post('/v1/stripe/terminal/process-payment', async (req, res) => {
 
     // Support dynamique Interac / Carte de crédit pour le Canada
     const paymentMethodTypes =
-      paymentMode && paymentMode.toLowerCase() === 'interac'
+      (currency || 'cad').toLowerCase() === 'cad'
         ? ['card_present', 'interac_present']
         : ['card_present'];
 
+    const parsedAmount = parseInt(amount, 10);
+
+    // Prélèvement de 0,05 $ CAD (5 cents) pour LintorPos si le montant dépasse 0,50 $ CAD
+    const applicationFee = parsedAmount >= 50 ? 5 : 0;
+
     const paymentIntent = await stripe.paymentIntents.create(
       {
-        amount: parseInt(amount, 10),
+        amount: parsedAmount,
         currency: currency || 'cad',
         payment_method_types: paymentMethodTypes,
-        capture_method: 'automatic'
+        capture_method: 'automatic',
+        ...(applicationFee > 0 && { application_fee_amount: applicationFee })
       },
       stripeOpts
     );
@@ -395,6 +401,7 @@ app.post('/v1/stripe/terminal/process-payment', async (req, res) => {
       stripeAccountId: stripeAccountId,
       readerId: reader.id,
       paymentIntentId: paymentIntent.id,
+      applicationFeeCents: applicationFee,
       status: reader.action ? reader.action.status : 'in_progress'
     });
   } catch (error) {
@@ -402,7 +409,6 @@ app.post('/v1/stripe/terminal/process-payment', async (req, res) => {
     return res.status(500).json({ error: error.raw ? error.raw.message : error.message });
   }
 });
-
 // -----------------------------------------------------------------------------
 // 8. ROUTE : Simulation de présentation de carte (POST - Mode Test uniquement)
 // -----------------------------------------------------------------------------
