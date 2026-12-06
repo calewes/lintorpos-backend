@@ -491,7 +491,9 @@ app.get('/v1/stripe/terminal/payment-status', async (req, res) => {
     }
 
     const stripeOpts = { stripeAccount: stripeAccountId };
-    const reader = await stripe.terminal.readers.retrieve(readerId, stripeOpts);
+
+    // ⚠️ .retrieve() exige {} en 2e argument et { stripeAccount } en 3e argument
+    const reader = await stripe.terminal.readers.retrieve(readerId, {}, stripeOpts);
 
     let activePiId = null;
     if (reader.action) {
@@ -503,7 +505,7 @@ app.get('/v1/stripe/terminal/payment-status', async (req, res) => {
     }
 
     const piIdToCheck = activePiId || paymentIntentId;
-    const paymentIntent = await stripe.paymentIntents.retrieve(piIdToCheck, stripeOpts);
+    const paymentIntent = await stripe.paymentIntents.retrieve(piIdToCheck, {}, stripeOpts);
 
     return res.json({
       paymentIntentId: paymentIntent.id,
