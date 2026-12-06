@@ -181,7 +181,19 @@ app.get('/v1/stripe/account-status', async (req, res) => {
       });
     }
 
-    const account = await stripe.accounts.retrieve(stripeAccountId);
+    let account = await stripe.accounts.retrieve(stripeAccountId);
+
+    // Automatisation : passer les virements de 'manual' à 'daily' dès que le compte est activé
+    if (account.charges_enabled && account.settings?.payouts?.schedule?.interval === 'manual') {
+      account = await stripe.accounts.update(account.id, {
+        settings: {
+          payouts: {
+            schedule: { interval: 'daily' }
+          }
+        }
+      });
+      console.log(`[PAYOUTS] Virements quotidiens automatiques activés pour ${account.id}`);
+    }
 
     // Reconstitution automatique du cache mémoire si le serveur avait redémarré
     merchantsDB[merchantId] = {
@@ -200,7 +212,6 @@ app.get('/v1/stripe/account-status', async (req, res) => {
     return res.status(500).json({ error: error.raw ? error.raw.message : error.message });
   }
 });
-
 // -----------------------------------------------------------------------------
 // 4. ROUTE : Récupérer les lecteurs actifs sur un emplacement (GET)
 // -----------------------------------------------------------------------------
