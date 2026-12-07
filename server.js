@@ -536,11 +536,11 @@ app.get('/v1/stripe/terminal/payment-status', async (req, res) => {
   }
 });
 // -----------------------------------------------------------------------------
-// 10. ROUTE : Rembourser un paiement Terminal avec ristourne plateforme (POST)
+// 10. ROUTE : Rembourser un paiement Terminal (Crédit API ou Interac Lecteur)
 // -----------------------------------------------------------------------------
 app.post('/v1/stripe/terminal/refund-payment', async (req, res) => {
   try {
-    const { paymentIntentId, amount, refundApplicationFee } = req.body;
+    const { paymentIntentId, readerId, amount, refundApplicationFee } = req.body;
     const stripeAccountId = resoudreStripeAccountId(req);
 
     if (!paymentIntentId) {
@@ -552,7 +552,7 @@ app.post('/v1/stripe/terminal/refund-payment', async (req, res) => {
 
     const stripeOpts = { stripeAccount: stripeAccountId };
 
-    // 1. Récupérer le PaymentIntent en étendant latest_charge pour vérifier la présence d'une ristourne
+    // 1. Récupérer le PaymentIntent avec latest_charge pour identifier le type de carte et la ristourne
     const paymentIntent = await stripe.paymentIntents.retrieve(
       paymentIntentId,
       { expand: ['latest_charge'] },
@@ -565,39 +565,95 @@ app.post('/v1/stripe/terminal/refund-payment', async (req, res) => {
       });
     }
 
-    // Vérifier si une commission plateforme (application_fee) a réellement été prélevée sur ce paiement
-    const hasApplicationFee =
-      paymentIntent.latest_charge &&
-      typeof paymentIntent.latest_charge === 'object' &&
-      paymentIntent.latest_charge.application_fee != null;
+    const charge = paymentIntent.latest_charge;
+    const paymentMethodType = charge?.payment_method_details?.type || 'card_present';
+    const hasApplicationFee = charge && charge.application_fee != null;
+    const shouldRefundFee = Boolean(hasApplicationFee && refundApplicationFee !== false);
+    const refundAmount = amount && parseInt(amount, 10) > 0 ? parseInt(amount, 10) : paymentIntent.amount;
 
-    // 2. Préparer les paramètres du remboursement
+    // CAS A : Paiement Débit Interac -> Présentation physique obligatoire sur le BBPOS WisePOS E
+    if (paymentMethodType === 'interac_present') {
+      if (!readerId) {
+        return res.status(400).json({
+          error: 'Le readerId du terminal est requis pour un remboursement Débit Interac.'
+        });
+      }
+
+      const reader = await stripe.terminal.readers.refundPayment(
+        readerId,
+        {
+          payment_intent: paymentIntentId,
+          amount: refundAmount,
+          refund_application_fee: shouldRefundFee
+        },
+        stripeOpts
+      );
+
+      return res.json({
+        success: true,
+        requiresTerminalAction: true,
+        paymentMethodType: 'interac_present',
+        readerId: reader.id,
+        paymentIntentId: paymentIntent.id,
+        amountRefundedCents: refundAmount,
+        applicationFeeRefunded: shouldRefundFee,
+        status: reader.action ? reader.action.status : 'in_progress'
+      });
+    }
+
+    // CAS B : Paiement Carte de Crédit -> Remboursement serveur direct sans lecteur
     const refundParams = {
-      payment_intent: paymentIntentId
+      payment_intent: paymentIntentId,
+      amount: refundAmount
     };
-
-    // N'ajouter refund_application_fee que si le paiement d'origine comportait une commission LintorPos
-    if (hasApplicationFee && refundApplicationFee !== false) {
+    if (shouldRefundFee) {
       refundParams.refund_application_fee = true;
     }
 
-    if (amount && parseInt(amount, 10) > 0) {
-      refundParams.amount = parseInt(amount, 10);
-    }
-
-    // 3. Exécuter le remboursement sur le compte connecté marchand
     const refund = await stripe.refunds.create(refundParams, stripeOpts);
 
     return res.json({
       success: true,
+      requiresTerminalAction: false,
+      paymentMethodType: paymentMethodType,
       refundId: refund.id,
       paymentIntentId: paymentIntent.id,
       amountRefundedCents: refund.amount,
-      applicationFeeRefunded: Boolean(refundParams.refund_application_fee),
+      applicationFeeRefunded: shouldRefundFee,
       status: refund.status
     });
   } catch (error) {
     console.error('Erreur remboursement Stripe Terminal:', error);
+    return res.status(500).json({ error: error.raw ? error.raw.message : error.message });
+  }
+});
+
+// -----------------------------------------------------------------------------
+// 10.1 ROUTE : Vérifier le statut d'un remboursement Interac sur le lecteur (GET)
+// -----------------------------------------------------------------------------
+app.get('/v1/stripe/terminal/refund-status', async (req, res) => {
+  try {
+    const { readerId } = req.query;
+    const stripeAccountId = resoudreStripeAccountId(req);
+
+    if (!readerId || !stripeAccountId) {
+      return res.status(400).json({ error: 'readerId et stripeAccountId sont requis.' });
+    }
+
+    const reader = await stripe.terminal.readers.retrieve(readerId, {}, { stripeAccount: stripeAccountId });
+    const action = reader.action;
+
+    if (!action || action.type !== 'refund_payment') {
+      return res.json({ status: 'unknown' });
+    }
+
+    return res.json({
+      status: action.status, // 'in_progress', 'succeeded', ou 'failed'
+      refundId: action.refund_payment?.refund || null,
+      failureMessage: action.failure_message || null
+    });
+  } catch (error) {
+    console.error('Erreur statut remboursement terminal:', error);
     return res.status(500).json({ error: error.raw ? error.raw.message : error.message });
   }
 });
