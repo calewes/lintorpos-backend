@@ -552,8 +552,12 @@ app.post('/v1/stripe/terminal/refund-payment', async (req, res) => {
 
     const stripeOpts = { stripeAccount: stripeAccountId };
 
-    // 1. Récupérer le PaymentIntent sur le compte connecté pour vérifier son état et ses frais
-    const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId, {}, stripeOpts);
+    // 1. Récupérer le PaymentIntent en étendant latest_charge pour vérifier la présence d'une ristourne
+    const paymentIntent = await stripe.paymentIntents.retrieve(
+      paymentIntentId,
+      { expand: ['latest_charge'] },
+      stripeOpts
+    );
 
     if (paymentIntent.status !== 'succeeded') {
       return res.status(400).json({
@@ -561,12 +565,21 @@ app.post('/v1/stripe/terminal/refund-payment', async (req, res) => {
       });
     }
 
-    // 2. Préparer les paramètres du remboursement (total ou partiel en cents)
+    // Vérifier si une commission plateforme (application_fee) a réellement été prélevée sur ce paiement
+    const hasApplicationFee =
+      paymentIntent.latest_charge &&
+      typeof paymentIntent.latest_charge === 'object' &&
+      paymentIntent.latest_charge.application_fee != null;
+
+    // 2. Préparer les paramètres du remboursement
     const refundParams = {
-      payment_intent: paymentIntentId,
-      // Rembourser la ristourne de 0,05 $ proportionnellement (par défaut true)
-      refund_application_fee: refundApplicationFee !== false
+      payment_intent: paymentIntentId
     };
+
+    // N'ajouter refund_application_fee que si le paiement d'origine comportait une commission LintorPos
+    if (hasApplicationFee && refundApplicationFee !== false) {
+      refundParams.refund_application_fee = true;
+    }
 
     if (amount && parseInt(amount, 10) > 0) {
       refundParams.amount = parseInt(amount, 10);
@@ -580,6 +593,7 @@ app.post('/v1/stripe/terminal/refund-payment', async (req, res) => {
       refundId: refund.id,
       paymentIntentId: paymentIntent.id,
       amountRefundedCents: refund.amount,
+      applicationFeeRefunded: Boolean(refundParams.refund_application_fee),
       status: refund.status
     });
   } catch (error) {
