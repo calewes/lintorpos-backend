@@ -536,6 +536,58 @@ app.get('/v1/stripe/terminal/payment-status', async (req, res) => {
   }
 });
 // -----------------------------------------------------------------------------
+// 10. ROUTE : Rembourser un paiement Terminal avec ristourne plateforme (POST)
+// -----------------------------------------------------------------------------
+app.post('/v1/stripe/terminal/refund-payment', async (req, res) => {
+  try {
+    const { paymentIntentId, amount, refundApplicationFee } = req.body;
+    const stripeAccountId = resoudreStripeAccountId(req);
+
+    if (!paymentIntentId) {
+      return res.status(400).json({ error: 'Le paymentIntentId est requis pour le remboursement.' });
+    }
+    if (!stripeAccountId) {
+      return res.status(400).json({ error: 'Le stripeAccountId du marchand est requis.' });
+    }
+
+    const stripeOpts = { stripeAccount: stripeAccountId };
+
+    // 1. Récupérer le PaymentIntent sur le compte connecté pour vérifier son état et ses frais
+    const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId, {}, stripeOpts);
+
+    if (paymentIntent.status !== 'succeeded') {
+      return res.status(400).json({
+        error: `Impossible de rembourser ce paiement (statut actuel : ${paymentIntent.status}).`
+      });
+    }
+
+    // 2. Préparer les paramètres du remboursement (total ou partiel en cents)
+    const refundParams = {
+      payment_intent: paymentIntentId,
+      // Rembourser la ristourne de 0,05 $ proportionnellement (par défaut true)
+      refund_application_fee: refundApplicationFee !== false
+    };
+
+    if (amount && parseInt(amount, 10) > 0) {
+      refundParams.amount = parseInt(amount, 10);
+    }
+
+    // 3. Exécuter le remboursement sur le compte connecté marchand
+    const refund = await stripe.refunds.create(refundParams, stripeOpts);
+
+    return res.json({
+      success: true,
+      refundId: refund.id,
+      paymentIntentId: paymentIntent.id,
+      amountRefundedCents: refund.amount,
+      status: refund.status
+    });
+  } catch (error) {
+    console.error('Erreur remboursement Stripe Terminal:', error);
+    return res.status(500).json({ error: error.raw ? error.raw.message : error.message });
+  }
+});
+// -----------------------------------------------------------------------------
 // DÉMARRAGE DU SERVEUR
 // -----------------------------------------------------------------------------
 const PORT = process.env.PORT || 3000;
