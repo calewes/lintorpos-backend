@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LintorPos — Administration des licences</title>
+  <style>
+    :root {
+      --bg: #f4f6f5;
+      --card: #ffffff;
+      --text: #1f2933;
+      --muted: #52606d;
+      --border: #d9e2ec;
+      --accent: #3d6b59;       /* Vert doux matte */
+      --accent-hover: #315748;
+      --err-bg: #fdf2f2;
+      --err-text: #9b1c1c;
+      --ok-bg: #edf7f1;
+      --ok-text: #22543d;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 32px 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    .container {
+      max-width: 520px;
+      margin: 0 auto;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 28px;
+      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+    }
+
+    h1 {
+      margin: 0 0 6px;
+      font-size: 20px;
+      font-weight: 600;
+    }
+
+    .subtitle {
+      margin: 0 0 24px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .field {
+      margin-bottom: 16px;
+    }
+
+    .row {
+      display: flex;
+      gap: 12px;
+    }
+
+    .row .field {
+      flex: 1;
+    }
+
+    label {
+      display: block;
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 6px;
+      color: var(--text);
+    }
+
+    input, select {
+      width: 100%;
+      padding: 10px 12px;
+      font-size: 14px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #fff;
+      color: var(--text);
+    }
+
+    input:focus, select:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(61, 107, 89, 0.12);
+    }
+
+    .hint {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 6px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .checkbox-row input {
+      width: auto;
+      margin: 0;
+    }
+
+    .hidden { display: none; }
+
+    button {
+      width: 100%;
+      padding: 12px;
+      margin-top: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      color: #fff;
+      background: var(--accent);
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+
+    button:hover:not(:disabled) {
+      background: var(--accent-hover);
+    }
+
+    button:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+
+    .result {
+      margin-top: 22px;
+      padding: 16px;
+      border-radius: 8px;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    .result.ok {
+      background: var(--ok-bg);
+      color: var(--ok-text);
+      border: 1px solid #b7e1c8;
+    }
+
+    .result.err {
+      background: var(--err-bg);
+      color: var(--err-text);
+      border: 1px solid #f5c2c2;
+    }
+
+    .key-box {
+      margin: 10px 0;
+      padding: 10px 12px;
+      background: #fff;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      word-break: break-all;
+      color: #111827;
+    }
+
+    .btn-secondary {
+      background: #486581;
+      padding: 8px 12px;
+      font-size: 13px;
+      margin-top: 6px;
+    }
+
+    .btn-secondary:hover:not(:disabled) {
+      background: #334e68;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>LintorPos — Licences manuelles</h1>
+    <p class="subtitle">Génération et envoi via <code>api.lintorpos.com</code></p>
+
+    <form id="licenceForm">
+      <div class="field">
+        <label for="adminKey">Clé d'administration (ADMIN_API_KEY)</label>
+        <input type="password" id="adminKey" placeholder="Colle ta clé secrète Render" required />
+        <label class="checkbox-row">
+          <input type="checkbox" id="rememberKey" />
+          Mémoriser dans ce navigateur (local uniquement)
+        </label>
+      </div>
+
+      <div class="field">
+        <label for="storeCode">Code magasin (storeCode)</label>
+        <input type="text" id="storeCode" placeholder="ex: LTR-2026-7024B" required />
+      </div>
+
+      <div class="field">
+        <label for="customerEmail">Courriel du client</label>
+        <input type="email" id="customerEmail" placeholder="client@magasin.com" required />
+      </div>
+
+      <div class="field">
+        <label for="durationType">Type de licence / paiement</label>
+        <select id="durationType">
+          <option value="15">Chèque en attente — Provisoire (15 jours)</option>
+          <option value="partial_cash">Paiement partiel (cash) — Durée au choix</option>
+          <option value="annual">Licence annuelle (+1 an)</option>
+          <option value="custom">Date d'expiration précise</option>
+        </select>
+      </div>
+
+      <div class="field hidden" id="partialCashFields">
+        <div class="row">
+          <div class="field">
+            <label for="partialDays">Durée provisoire (jours)</label>
+            <input type="number" id="partialDays" min="1" max="365" value="30" />
+          </div>
+          <div class="field">
+            <label for="amountReceived">Montant reçu ($)</label>
+            <input type="number" id="amountReceived" min="0" step="0.01" placeholder="ex: 150.00" />
+          </div>
+        </div>
+        <div class="hint">Le montant est affiché dans le récapitulatif ci-dessous pour ton suivi (aucune modification backend requise).</div>
+      </div>
+
+      <div class="field hidden" id="customDateField">
+        <label for="expiryDate">Date d'expiration</label>
+        <input type="date" id="expiryDate" />
+      </div>
+
+      <button type="submit" id="submitBtn">Générer et envoyer la clé</button>
+    </form>
+
+    <div id="output" class="hidden"></div>
+  </div>
+
+  <script>
+    const API_URL = "https://api.lintorpos.com/v1/admin/licence/generate-manual";
+    const STORAGE_KEY = "lintorpos_admin_api_key";
+
+    const adminKeyInput = document.getElementById("adminKey");
+    const rememberKeyCheckbox = document.getElementById("rememberKey");
+    const durationSelect = document.getElementById("durationType");
+    const partialCashFields = document.getElementById("partialCashFields");
+    const partialDaysInput = document.getElementById("partialDays");
+    const amountReceivedInput = document.getElementById("amountReceived");
+    const customDateField = document.getElementById("customDateField");
+    const expiryDateInput = document.getElementById("expiryDate");
+    const form = document.getElementById("licenceForm");
+    const submitBtn = document.getElementById("submitBtn");
+    const output = document.getElementById("output");
+
+    // Charger la clé mémorisée localement si présente
+    const savedKey = localStorage.getItem(STORAGE_KEY);
+    if (savedKey) {
+      adminKeyInput.value = savedKey;
+      rememberKeyCheckbox.checked = true;
+    }
+
+    // Afficher/masquer les champs selon le type de paiement
+    durationSelect.addEventListener("change", () => {
+      const val = durationSelect.value;
+      const isCustom = val === "custom";
+      const isPartial = val === "partial_cash";
+
+      customDateField.classList.toggle("hidden", !isCustom);
+      expiryDateInput.required = isCustom;
+
+      partialCashFields.classList.toggle("hidden", !isPartial);
+      partialDaysInput.required = isPartial;
+    });
+
+    // Envoi du formulaire
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+
+      const adminKey = adminKeyInput.value.trim();
+      const storeCode = document.getElementById("storeCode").value.trim();
+      const customerEmail = document.getElementById("customerEmail").value.trim();
+      const mode = durationSelect.value;
+
+      if (rememberKeyCheckbox.checked) {
+        localStorage.setItem(STORAGE_KEY, adminKey);
+      } else {
+        localStorage.removeItem(STORAGE_KEY);
+      }
+
+      const payload = { storeCode, customerEmail };
+      if (mode === "15") {
+        payload.days = 15;
+      } else if (mode === "partial_cash") {
+        payload.days = Number(partialDaysInput.value);
+      } else if (mode === "custom") {
+        payload.expiryDate = expiryDateInput.value;
+      }
+
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Génération en cours...";
+      output.className = "hidden";
+      output.innerHTML = "";
+
+      try {
+        const res = await fetch(API_URL, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-admin-key": adminKey
+          },
+          body: JSON.stringify(payload)
+        });
+
+        const data = await res.json();
+
+        if (!res.ok) {
+          throw new Error(data.error || `Erreur HTTP ${res.status}`);
+        }
+
+        const amountText =
+          mode === "partial_cash" && amountReceivedInput.value
+            ? `<br />Paiement partiel noté : <strong>${Number(amountReceivedInput.value).toFixed(2)} $</strong> (${payload.days} jours)`
+            : "";
+
+        output.className = "result ok";
+        output.innerHTML = `
+          <strong>Clé générée et envoyée par courriel</strong><br />
+          Magasin : <strong>${data.storeCode}</strong><br />
+          Expiration : <strong>${data.expiryDate}</strong><br />
+          Client : ${data.customerEmail}
+          ${amountText}
+          <div class="key-box" id="generatedKey">${data.activationKey}</div>
+          <button type="button" class="btn-secondary" id="copyBtn">Copier la clé</button>
+        `;
+
+        document.getElementById("copyBtn").addEventListener("click", async () => {
+          await navigator.clipboard.writeText(data.activationKey);
+          document.getElementById("copyBtn").textContent = "Clé copiée !";
+        });
+      } catch (err) {
+        output.className = "result err";
+        output.innerHTML = `<strong>Échec :</strong> ${err.message}`;
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Générer et envoyer la clé";
+      }
+    });
+  </script>
+</body>
+</html>
