@@ -956,7 +956,7 @@ app.get('/admin-licences', (req, res) => {
   const [username, password] = credentials.split(':');
 
   if (username === 'admin' && password === adminPassword) {
-    return res.sendFile(path.join(__dirname, 'private', 'admin-licences.html'));
+    return res.sendFile(path.join(__dirname, 'Private', 'admin-licences.html'));
   }
 
   res.setHeader('WWW-Authenticate', 'Basic realm="LintorPos Admin Licences"');
