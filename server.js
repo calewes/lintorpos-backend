@@ -1,3 +1,5 @@
+const path = require('path');
+
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
@@ -932,7 +934,34 @@ app.post('/v1/admin/licence/generate-manual', async (req, res) => {
     return res.status(500).json({ error: err.message });
   }
 });
+//******************************************************************************
+//15.Route sécurisée pour le générateur de licences (HTTP Basic Auth)
+//******************************************************************************
+// Route sécurisée pour le générateur de licences (HTTP Basic Auth)
+app.get('/admin-licences', (req, res) => {
+  const adminPassword = process.env.ADMIN_LICENCE_PASSWORD;
 
+  if (!adminPassword) {
+    return res.status(500).send('Erreur serveur : ADMIN_LICENCE_PASSWORD non configuré sur Render.');
+  }
+
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Basic ')) {
+    res.setHeader('WWW-Authenticate', 'Basic realm="LintorPos Admin Licences"');
+    return res.status(401).send('Authentification requise.');
+  }
+
+  const base64Credentials = authHeader.split(' ')[1];
+  const credentials = Buffer.from(base64Credentials, 'base64').toString('utf8');
+  const [username, password] = credentials.split(':');
+
+  if (username === 'admin' && password === adminPassword) {
+    return res.sendFile(path.join(__dirname, 'private', 'admin-licences.html'));
+  }
+
+  res.setHeader('WWW-Authenticate', 'Basic realm="LintorPos Admin Licences"');
+  return res.status(401).send('Identifiants invalides.');
+});
 // -----------------------------------------------------------------------------
 // DÉMARRAGE DU SERVEUR
 // -----------------------------------------------------------------------------
