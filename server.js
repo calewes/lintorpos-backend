@@ -932,7 +932,31 @@ app.post('/v1/admin/licence/generate-manual', async (req, res) => {
     return res.status(500).json({ error: err.message });
   }
 });
+//***************************************************************************
+//15.// Route protégée pour le générateur de licences
+//****************************************************************************
+const path = require('path');
 
+app.get('/admin-licences', (req, res) => {
+  const auth = req.headers.authorization;
+  const adminPass = process.env.ADMIN_LICENCE_PASSWORD;
+
+  if (!auth || !auth.startsWith('Basic ')) {
+    res.set('WWW-Authenticate', 'Basic realm="LintorPos Admin"');
+    return res.status(401).send('Authentification requise.');
+  }
+
+  const credentials = Buffer.from(auth.split(' ')[1], 'base64').toString().split(':');
+  const user = credentials[0];
+  const pass = credentials[1];
+
+  if (user === 'admin' && adminPass && pass === adminPass) {
+    return res.sendFile(path.join(__dirname, 'private', 'admin-licences.html'));
+  }
+
+  res.set('WWW-Authenticate', 'Basic realm="LintorPos Admin"');
+  return res.status(401).send('Identifiants invalides.');
+});
 // -----------------------------------------------------------------------------
 // DÉMARRAGE DU SERVEUR
 // -----------------------------------------------------------------------------
